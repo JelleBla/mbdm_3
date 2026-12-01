@@ -171,10 +171,10 @@ def run_part2_network_comparison(phase_df=None):
     # In this regime, stochastic fluctuations determine whether the system
     # tips to full adoption (X* ~ 1) or collapses to defection (X* ~ 0).
     # -----------------------------------------------------------------
-    X0_crit = 0.28  # TODO (Student): Select based on Part 1 heatmap findings
-    I0_crit = 0.30  # TODO (Student): Select based on Part 1 heatmap findings
+    X0_crit = 0.2  # TODO (Student): Select based on Part 1 heatmap findings
+    I0_crit = 0.5  # TODO (Student): Select based on Part 1 heatmap findings
     
-    n_trials = 20   # Ensemble size to capture stochastic divergence
+    n_trials = 50   # Ensemble size to capture stochastic divergence
     T = 150
     
     print(f"Running {n_trials} trials near tipping boundary (X0={X0_crit}, I0={I0_crit})...")
@@ -199,7 +199,7 @@ def run_part2_network_comparison(phase_df=None):
         beta_I=2.5,
         b=1.0,
         g_I=0.1,
-        strategy_choice_func="imitate",
+        strategy_choice_func="imitate", 
     )
     
     # Generate Figure 2
@@ -308,7 +308,7 @@ def run_part3_policy_evaluation():
     # Example (uncomment and configure):
     #   policy_1 = policy_subsidy_factory(start=0, end=30, delta_a0=0.60)
     # -----------------------------------------------------------------
-    policy_1 = None  # TODO (Student): Define Policy 1
+    policy_1 = policy_subsidy_factory(start=0, end=30, delta_a0=0.60)  # TODO (Student): Define Policy 1
     
     policy_1_X = []
     if policy_1 is not None:
@@ -338,7 +338,7 @@ def run_part3_policy_evaluation():
     # Example (uncomment and configure):
     #   policy_2 = policy_subsidy_factory(start=30, end=60, delta_a0=0.60)
     # -----------------------------------------------------------------
-    policy_2 = None  # TODO (Student): Define Policy 2
+    policy_2 = policy_infrastructure_boost_factory(32, 0.1)  # TODO (Student): Define Policy 2
     
     policy_2_X = []
     if policy_2 is not None:

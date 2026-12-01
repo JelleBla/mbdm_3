@@ -3,14 +3,16 @@
 This folder contains a network-based agent model of EV adoption framed as a Stag Hunt coordination game, plus experiment runners and plotting utilities. It is designed for teaching and exploration of how infrastructure, incentives, network structure, and decision rules shape adoption dynamics.
 
 ## What’s Included
+
 - `ev_core.py` — Core Mesa model and helpers: agents, network generation, step dynamics, initial adopters, and computation utilities for ratio/phase sweeps.
 - `ev_experiments.py` — Experiment orchestrators: trial runners, policy factories, data-frame builders, CLI `main()` that generates example plots.
 - `ev_plotting.py` — Plotting utilities that take tidy pandas DataFrames and save figures to `plots/`.
 - `plots/` — Output directory for generated figures.
 
 ## Quick Start
+
 - Install dependencies from the repo root:
-  - `pip install -r Code/requirements.txt`
+  - `pip install -r requirements.txt`
 - Run the example experiments from this folder:
   - `cd Code/Assignment\ 3`
   - `python ev_experiments.py`
@@ -19,6 +21,7 @@ This folder contains a network-based agent model of EV adoption framed as a Stag
   - Some legacy plots from `ev_experiments.py` may save to the current directory; prefer `ev_plotting.py` for consistent `plots/` outputs.
 
 ## Model Overview (ev_core.py)
+
 - Agents and Strategies
   - Each node hosts one agent with strategy `"C"` (adopt EV) or `"D"` (stick with ICE).
   - Agents interact with neighbors to accumulate payoffs, then update strategies synchronously.
@@ -46,6 +49,7 @@ This folder contains a network-based agent model of EV adoption framed as a Stag
   - Agent-level: `strategy`, `payoff` per time step when `collect=True`.
 
 ## Key Parameters
+
 - `a0` — Base coordination payoff for EV adoption.
 - `beta_I` — Infrastructure sensitivity of coordination payoff.
 - `b` — Payoff from ICE (defection).
@@ -60,6 +64,7 @@ This folder contains a network-based agent model of EV adoption framed as a Stag
 - `collect` — Enable Mesa `DataCollector` for model and agent variables.
 
 ## Initial Adoption (X0)
+
 - Use `set_initial_adopters(model, X0_frac, method, seed, high)` to seed EV adopters:
   - `method="random"` — uniformly random agents become `C`.
   - `method="degree"` — select by node degree; `high=True` chooses hubs, `high=False` chooses low-degree nodes.
@@ -67,6 +72,7 @@ This folder contains a network-based agent model of EV adoption framed as a Stag
 - Alternatively, you can create the model with `initial_ev=int(round(X0_frac * n_nodes))` for quick trials (used in sweeps).
 
 ## Experiment Runners (ev_experiments.py)
+
 - Single Trial
   - `run_timeseries_trial(T, scenario_kwargs, seed, policy, strategy_choice_func, tau)`
   - Returns `(X_series, I_series, df)` where `df` is the model DataFrame.
@@ -85,6 +91,7 @@ This folder contains a network-based agent model of EV adoption framed as a Stag
   - `main()` demonstrates phase plot, spaghetti, time-evolving density, and ratio sweep using the DataFrame builders and plotting utilities.
 
 ## Policy Interventions
+
 - Included Policy Factories
   - `policy_subsidy_factory(start, end, delta_a0=0.3, delta_beta_I=0.0)` — temporarily increase coordination payoff (`a0`) and/or infrastructure sensitivity (`beta_I`) between `start` and `end`.
   - `policy_infrastructure_boost_factory(start, boost=0.2, once=True)` — inject a one-off or repeated infrastructure increase.
@@ -108,11 +115,13 @@ This folder contains a network-based agent model of EV adoption framed as a Stag
   - Time-windowed policies chaining subsidy and infrastructure boosts.
 
 ## Networks You Can Use
+
 - Random (ER): set `network_type="random"`, choose `n_nodes` and `p`.
 - Scale-free (BA): set `network_type="BA"`, choose `n_nodes` and `m`.
 - Comparative experiments: run the same scenario under both to study robustness.
 
 ## Outputs and Plots (ev_plotting.py)
+
 All plotting functions accept tidy DataFrames and save figures. By default, outputs go to `plots/`.
 
 - Spaghetti (Trace) Plot — `plot_spaghetti(traces_df, max_traces=..., alpha=...)`
@@ -133,6 +142,7 @@ All plotting functions accept tidy DataFrames and save figures. By default, outp
   - Prefer the DataFrame variant in `ev_plotting.py` (ensures `plots/` outputs). The legacy `plot_intervention_fanchart` inside `ev_experiments.py` saves to current directory.
 
 ## Setting Up Different Experiments
+
 - Customize `scenario_kwargs` when calling runners:
   - Common fields:
     - `ratio` or `a0` (use `ratio` to compute `a0 = ratio*b - beta_I*I0`)
@@ -158,6 +168,7 @@ All plotting functions accept tidy DataFrames and save figures. By default, outp
   - Phase plot: `phase_df = phase_sweep_df(...)` then `plot_phase_plot(phase_df)`.
 
 ## Reproduce the Included Demo
+
 - From `Code/Assignment 3`, run:
   - `python ev_experiments.py`
 - What it does:
@@ -167,6 +178,7 @@ All plotting functions accept tidy DataFrames and save figures. By default, outp
   - Computes ratio sweep and saves line plot to `plots/`.
 
 ## Tips
+
 - Performance
   - Use `max_workers > 1` with `backend="process"` in `phase_sweep_df` for speed on large sweeps.
   - Reduce `n_nodes`, `batch_size`, or horizon `T` for quicker explorations.
@@ -177,6 +189,7 @@ All plotting functions accept tidy DataFrames and save figures. By default, outp
   - Prefer plotting via `ev_plotting.py` to ensure all images save under `plots/`.
 
 ## File Reference
+
 - Core APIs (ev_core.py)
   - `EVStagHuntModel(...)`: construct model with parameters above.
   - `set_initial_adopters(model, X0_frac, method="random"|"degree", seed=None, high=True)`.
@@ -192,4 +205,5 @@ All plotting functions accept tidy DataFrames and save figures. By default, outp
   - `plot_fanchart(...)`, `plot_spaghetti(...)`, `plot_density(...)`, `plot_ratio_sweep(...)`, `plot_phase_plot(...)` → return saved image path.
 
 ---
+
 If you need an additional plot style, experiment type, or policy, add a new DataFrame builder in `ev_experiments.py` and a companion function in `ev_plotting.py` to keep computation and visualization cleanly separated.
