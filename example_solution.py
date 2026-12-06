@@ -37,36 +37,39 @@ def run_part1_baseline():
     n_grid = 15
     X0_values = np.linspace(0.0, 1.0, n_grid)
     I0_values = np.linspace(0.0, 1.0, n_grid)
+    network_types = ["complete", "ER", "BA"]
 
-    # baseline params from the assignment pdf (complete graph K_200, degree-normalised payoffs)
-    scenario_kwargs = {
-        "a0": 1.0,
-        "beta_I": 2.5,
-        "b": 1.0,
-        "g_I": 0.1,
-        "network_type": "complete",
-        "n_nodes": 200,
-        "init_method": "random",
-    }
 
-    T = 150
-    n_seeds = 10  # justify your number of seeds in the report
+    for network_type in network_types:
+        # baseline params from the assignment pdf (complete graph K_200, degree-normalised payoffs)
+        scenario_kwargs = {
+            "a0": 1.0,
+            "beta_I": 2.5,
+            "b": 1.0,
+            "g_I": 0.1,
+            "network_type": network_type,
+            "n_nodes": 200,
+            "init_method": "random",
+        }
 
-    print(f"Sweeping {n_grid}x{n_grid} grid over (X0, I0) on K_200 ({n_seeds} seeds per cell)...")
-    phase_df = phase_sweep_X0_vs_I0_df(
-        X0_values=X0_values,
-        I0_values=I0_values,
-        scenario_kwargs=scenario_kwargs,
-        T=T,
-        n_seeds=n_seeds,
-        strategy_choice_func="imitate",
-        max_workers=None,
-        backend="process",
-    )
+        T = 150
+        n_seeds = 15  # justify your number of seeds in the report
 
-    out_path = os.path.join(script_dir, "plots", "figure1_phase_heatmap.png")
-    plot_phase_X0_vs_I0(phase_df, out_path=out_path)
-    print("saved figure 1 to", out_path)
+        print(f"Sweeping {n_grid}x{n_grid} grid over (X0, I0) on K_200 ({n_seeds} seeds per cell)...")
+        phase_df = phase_sweep_X0_vs_I0_df(
+            X0_values=X0_values,
+            I0_values=I0_values,
+            scenario_kwargs=scenario_kwargs,
+            T=T,
+            n_seeds=n_seeds,
+            strategy_choice_func="imitate",
+            max_workers=None,
+            backend="process",
+        )
+
+        out_path = os.path.join(script_dir, "plots", f"figure1_phase_heatmap{n_grid}_{network_type}.png")
+        plot_phase_X0_vs_I0(phase_df, out_path=out_path)
+        print("saved figure 1 to", out_path)
 
     # TODO: compare the empirical boundary in figure 1 against the analytic
     # threshold X*(I) = b / (a0 + beta_I * I) from the assignment description
@@ -88,9 +91,9 @@ def run_part2_network_comparison(phase_df=None):
 
     # TODO: pick (X0_crit, I0_crit) near the tipping boundary from Part 1 so you see
     # stochastic divergence between runs (note sparse networks can tip lower than K_200)
-    X0_crit = 0.28
-    I0_crit = 0.30
-    n_trials = 20
+    X0_crit = 0.25
+    I0_crit = 0.50
+    n_trials = 50
     T = 150
 
     print(f"Running {n_trials} trials on ER and BA at (X0={X0_crit}, I0={I0_crit})...")
@@ -119,6 +122,8 @@ def run_part2_network_comparison(phase_df=None):
     ba_finals = np.array([x[-1] for x in ba_X])
     er_success = np.mean(er_finals > 0.5) * 100
     ba_success = np.mean(ba_finals > 0.5) * 100
+    er_mean_adoption = np.mean(er_finals)
+    ba_mean_adoption = np.mean(ba_finals)
 
     def compute_settling_time(x_series, threshold=0.02, window=10):
         # first step where the curve stays within `threshold` of its final value
@@ -131,8 +136,8 @@ def run_part2_network_comparison(phase_df=None):
     er_settle = [compute_settling_time(x) for x in er_X]
     ba_settle = [compute_settling_time(x) for x in ba_X]
 
-    print(f"  ER success = {er_success:.1f}%, median settle = {np.median(er_settle):.1f} steps")
-    print(f"  BA success = {ba_success:.1f}%, median settle = {np.median(ba_settle):.1f} steps")
+    print(f"  ER success = {er_success:.1f}%, median settle = {np.median(er_settle):.1f} steps, mean adoption = {er_mean_adoption:.2f}")
+    print(f"  BA success = {ba_success:.1f}%, median settle = {np.median(ba_settle):.1f} steps, mean adoption = {ba_mean_adoption:.2f}")
 
     return er_X, er_I, ba_X, ba_I
 
@@ -143,13 +148,13 @@ def run_part3_policy_evaluation():
 
     # TODO: make sure (X0_subcrit, I0_subcrit) sits just below tipping so the
     # unforced baseline stays locked in low adoption
-    X0_subcrit = 0.18
-    I0_subcrit = 0.20
+    X0_subcrit = 0.10
+    I0_subcrit = 0.30
     n_trials = 20
     T = 150
     seed_base = 200
 
-    scenario = {
+    scenario = { 
         "a0": 1.0,
         "beta_I": 2.5,
         "b": 1.0,
@@ -178,7 +183,7 @@ def run_part3_policy_evaluation():
     # 2. TODO: define policy_1 using one of the policy factories, eg:
     #   policy_1 = policy_subsidy_factory(start=0, end=30, delta_a0=0.60)
     #   policy_1 = policy_infrastructure_boost_factory(start=10, boost=0.30, once=True)
-    policy_1 = None
+    policy_1 = policy_subsidy_factory(start=0, end=30, delta_a0=0.60)
 
     policy_1_X = []
     if policy_1 is not None:
@@ -197,7 +202,7 @@ def run_part3_policy_evaluation():
 
     # 3. TODO: define a competing policy_2 (different timing, duration or mechanism), eg:
     #   policy_2 = policy_subsidy_factory(start=30, end=60, delta_a0=0.60)
-    policy_2 = None
+    policy_2 = policy_subsidy_factory(start=0, end=15, delta_a0=0.60)
 
     policy_2_X = []
     if policy_2 is not None:

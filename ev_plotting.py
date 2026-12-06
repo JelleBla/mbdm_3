@@ -108,7 +108,7 @@ def plot_topology_comparison(
         for X in x_list:
             ax.plot(t, X, color=color, alpha=0.25, linewidth=1.0)
 
-        ax.plot(t, x_mean, color=color, linewidth=2.5, label="Mean $X(t)$")
+        ax.plot(t, x_mean, color=color, linewidth=2.5, label=f"Mean $X(t)$ (Final: {x_mean[-1]:.2f})")
         ax.fill_between(
             t,
             np.clip(x_mean - x_std, 0, 1),
@@ -120,11 +120,11 @@ def plot_topology_comparison(
         ax.plot(t, i_mat.mean(axis=0), color="forestgreen", linestyle="--", linewidth=2.0, label="Mean Infrastructure $I(t)$")
 
         success_rate = np.mean([X[-1] > 0.5 for X in x_list]) * 100
-        ax.set_title(f"{label}\nSuccess Rate: {success_rate:.0f}%", fontsize=11, fontweight="bold")
+        ax.set_title(f"{label}\nSuccess Rate (Final Adoption > 0.5): {success_rate:.0f}%", fontsize=11, fontweight="bold")
         ax.set_xlabel("Time Step $t$", fontsize=11)
         ax.set_ylim(-0.02, 1.02)
         ax.grid(True, alpha=0.25, linestyle=":")
-        ax.legend(loc="center right", fontsize=9)
+        ax.legend(loc="lower right", fontsize=9)
 
     axes[0].set_ylabel("Adoption Fraction $X(t)$", fontsize=11)
     fig.suptitle(title, fontsize=13, fontweight="bold")
