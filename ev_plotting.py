@@ -44,8 +44,10 @@ def plot_phase_X0_vs_I0(
     phase_df: pd.DataFrame,
     out_path: Optional[str] = None,
     title: str = "Figure 1: Baseline Tipping Landscape ($X^*$ over $X_0, I_0$)",
+    contour_label: str = "Tipping Boundary (X*=0.5)",
 ) -> str:
     # 2D heatmap of final adoption X* over (X0, I0), expects columns ['X0', 'I0', 'X_final']
+    # (the 0.5 contour is a sharp tipping boundary only on the complete network, pass another label otherwise)
     pivot = phase_df.pivot(index="I0", columns="X0", values="X_final").sort_index().sort_index(axis=1)
     I0s = pivot.index.to_numpy()
     X0s = pivot.columns.to_numpy()
@@ -68,7 +70,7 @@ def plot_phase_X0_vs_I0(
     if Z.min() < 0.5 < Z.max():
         X_grid, I_grid = np.meshgrid(X0s, I0s)
         cs = ax.contour(X_grid, I_grid, Z, levels=[0.5], colors="red", linewidths=2.0)
-        ax.clabel(cs, inline=True, fontsize=10, fmt={0.5: "Tipping Boundary (X*=0.5)"})
+        ax.clabel(cs, inline=True, fontsize=10, fmt={0.5: contour_label})
 
     ax.set_xlabel("Initial Adoption Fraction $X_0$", fontsize=12)
     ax.set_ylabel("Initial Infrastructure $I_0$", fontsize=12)
@@ -150,13 +152,17 @@ def plot_intervention_comparison(
     b_mat = np.vstack(baseline_X)
     i_mat = np.vstack(intervention_X)
 
+    # success rate = share of runs with final adoption > 0.5 (same criterion as figure 2)
+    b_success = np.mean(b_mat[:, -1] > 0.5) * 100
+    i_success = np.mean(i_mat[:, -1] > 0.5) * 100
+
     for X in baseline_X:
         ax.plot(t, X, color="slategray", alpha=0.2, linewidth=1.0)
-    ax.plot(t, b_mat.mean(axis=0), color="dimgray", linewidth=2.5, label=f"Baseline (Unforced, mean final={b_mat[:, -1].mean():.2f})")
+    ax.plot(t, b_mat.mean(axis=0), color="dimgray", linewidth=2.5, label=f"Baseline (Unforced, mean final={b_mat[:, -1].mean():.2f}, success={b_success:.0f}%)")
 
     for X in intervention_X:
         ax.plot(t, X, color="crimson", alpha=0.2, linewidth=1.0)
-    ax.plot(t, i_mat.mean(axis=0), color="crimson", linewidth=2.5, label=f"{policy_label} (mean final={i_mat[:, -1].mean():.2f})")
+    ax.plot(t, i_mat.mean(axis=0), color="crimson", linewidth=2.5, label=f"{policy_label} (mean final={i_mat[:, -1].mean():.2f}, success={i_success:.0f}%)")
 
     if timing_window is not None:
         ax.axvspan(timing_window[0], timing_window[1], color="gold", alpha=0.2, label=f"Active Window [{timing_window[0]}, {timing_window[1]}]")
@@ -169,6 +175,63 @@ def plot_intervention_comparison(
     ax.legend(loc="center right", fontsize=10)
 
     out_path = _prepare_out_path(out_path, "figure3_policy_evaluation.png")
+    fig.savefig(out_path, dpi=160)
+    plt.close(fig)
+    return out_path
+
+
+def plot_subsidy_end_vs_delta(
+    sweep_df: pd.DataFrame,
+    value_col: str = "X_final",
+    out_path: Optional[str] = None,
+    title: Optional[str] = None,
+) -> str:
+    # same heatmap as figure 1, but over (end, delta_a0), expects columns ['end', 'delta_a0', value_col]
+    # with value_col 'X_final' (mean final adoption), 'success_rate', or the return per cost of either
+    # colorbar label, contour label (None = no contour) and title name for each value we can plot
+    labels = {
+        "X_final": ("Final Adoption Fraction $X^*$", "Mean X* = 0.5", "$X^*$"),
+        "success_rate": ("Success Rate (share of runs with $X^* > 0.5$)", "50% Success", "Success Rate"),
+        "X_final_return_per_cost": ("Increase in $X^*$ over Baseline per Unit Cost", None, "$X^*$ Return per Cost"),
+        "success_rate_return_per_cost": ("Increase in Success Rate over Baseline per Unit Cost", None, "Success Rate Return per Cost"),
+    }
+    cbar_label, contour_label, name = labels[value_col]
+    if title is None:
+        title = f"Figure 4: Subsidy Grid Search, {name} after 150 Steps"
+
+    pivot = sweep_df.pivot(index="delta_a0", columns="end", values=value_col).sort_index().sort_index(axis=1)
+    deltas = pivot.index.to_numpy()
+    ends = pivot.columns.to_numpy()
+    Z = pivot.to_numpy()
+
+    # fractions use the 0-1 scale of figure 1, returns per cost go up to their own maximum
+    vmax = 1.0 if value_col in ("X_final", "success_rate") else float(np.nanmax(Z))
+
+    fig, ax = plt.subplots(figsize=(7.5, 5.5), constrained_layout=True)
+    im = ax.imshow(
+        Z,
+        origin="lower",
+        extent=[ends[0], ends[-1], deltas[0], deltas[-1]],
+        aspect="auto",
+        vmin=0.0,
+        vmax=vmax,
+        cmap="viridis",
+    )
+    cbar = fig.colorbar(im, ax=ax)
+    cbar.set_label(cbar_label, fontsize=11)
+
+    # draw red contour at 0.5 (only if the grid actually crosses 0.5)
+    if contour_label is not None and Z.min() < 0.5 < Z.max():
+        end_grid, delta_grid = np.meshgrid(ends, deltas)
+        cs = ax.contour(end_grid, delta_grid, Z, levels=[0.5], colors="red", linewidths=2.0)
+        ax.clabel(cs, inline=True, fontsize=10, fmt={0.5: contour_label})
+
+    ax.set_xlabel("Subsidy End Time (start = 0)", fontsize=12)
+    ax.set_ylabel(r"Subsidy Size $\Delta a_0$", fontsize=12)
+    ax.set_title(title, fontsize=13, fontweight="bold")
+    ax.grid(True, alpha=0.15, linestyle=":")
+
+    out_path = _prepare_out_path(out_path, f"figure4_subsidy_grid_{value_col}.png")
     fig.savefig(out_path, dpi=160)
     plt.close(fig)
     return out_path

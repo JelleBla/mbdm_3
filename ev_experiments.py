@@ -206,6 +206,108 @@ def phase_sweep_X0_vs_I0_df(
     return pd.DataFrame(rows, columns=["X0", "I0", "X_final"])
 
 
+def _row_for_delta_task(args: Dict) -> Tuple[np.ndarray, np.ndarray]:
+    # worker that computes one row of the (end, delta_a0) subsidy heatmaps for a fixed delta_a0,
+    # returning (mean final adoption, success rate) per end value
+    # (the policy is built in here because closures cant be pickled for ProcessPoolExecutor)
+    sc = args["scenario"]
+    end_values = args["end_values"]
+
+    row = np.empty(len(end_values), dtype=float)
+    success_row = np.empty(len(end_values), dtype=float)
+    for j, end in enumerate(end_values):
+        finals: List[float] = []
+        for s in range(args["n_seeds"]):
+            # same seeds in every cell (and as Part 3), so cells only differ in the policy
+            x_star = run_simulation_trial(
+                X0_frac=sc["X0_frac"],
+                a0=sc["a0"],
+                beta_I=sc["beta_I"],
+                b=sc["b"],
+                g_I=sc["g_I"],
+                I0=sc["I0"],
+                T=args["T"],
+                network_type=sc["network_type"],
+                n_nodes=sc["n_nodes"],
+                p=sc["p"],
+                m=sc["m"],
+                seed=args["seed_base"] + s,
+                init_method=sc["init_method"],
+                strategy_choice_func=args["strategy_choice_func"],
+                policy=policy_subsidy_factory(start=0, end=int(end), delta_a0=args["delta_a0"]),
+            )
+            finals.append(x_star)
+        row[j] = float(np.mean(finals))
+        success_row[j] = float(np.mean(np.array(finals) > 0.5))  # same success criterion as Part 3
+    return row, success_row
+
+
+def subsidy_sweep_end_vs_delta_df(
+    end_values: np.ndarray,
+    delta_a0_values: np.ndarray,
+    scenario_kwargs: Optional[Dict] = None,
+    T: int = 150,
+    n_seeds: int = 10,
+    seed_base: int = 200,
+    strategy_choice_func: str = "imitate",
+    max_workers: int | None = None,
+    backend: str = "process",
+) -> pd.DataFrame:
+    """Part 3 helper: sweep subsidy (end, delta_a0) with start = 0 and return a DataFrame with ['end', 'delta_a0', 'X_final', 'success_rate']."""
+    scenario = {
+        "a0": 1.0,
+        "beta_I": 2.5,
+        "b": 1.0,
+        "g_I": 0.1,
+        "I0": 0.30,
+        "network_type": "BA",
+        "n_nodes": 200,
+        "p": 0.03,
+        "m": 3,
+        "X0_frac": 0.10,
+        "init_method": "random",
+    }
+    if scenario_kwargs:
+        scenario.update(scenario_kwargs)
+
+    end_values = list(end_values)
+    delta_a0_values = list(delta_a0_values)
+    X_final = np.zeros((len(delta_a0_values), len(end_values)), dtype=float)
+    success_rate = np.zeros((len(delta_a0_values), len(end_values)), dtype=float)
+
+    tasks = [
+        {
+            "delta_a0": float(delta_a0),
+            "end_values": end_values,
+            "scenario": scenario,
+            "T": T,
+            "n_seeds": n_seeds,
+            "seed_base": seed_base,
+            "strategy_choice_func": strategy_choice_func,
+        }
+        for delta_a0 in delta_a0_values
+    ]
+
+    if max_workers is None:
+        max_workers = os.cpu_count() or 1
+
+    if max_workers > 1:
+        Executor = ProcessPoolExecutor if backend == "process" else ThreadPoolExecutor
+        with Executor(max_workers=max_workers) as ex:
+            futures = [ex.submit(_row_for_delta_task, args) for args in tasks]
+            for i, fut in enumerate(futures):
+                X_final[i, :], success_rate[i, :] = fut.result()
+    else:
+        for i, args in enumerate(tasks):
+            X_final[i, :], success_rate[i, :] = _row_for_delta_task(args)
+
+    rows = []
+    for i, delta_a0 in enumerate(delta_a0_values):
+        for j, end in enumerate(end_values):
+            rows.append((int(end), float(delta_a0), float(X_final[i, j]), float(success_rate[i, j])))
+    return pd.DataFrame(rows, columns=["end", "delta_a0", "X_final", "success_rate"])
+
+
 def collect_topology_comparison_trials(
     X0_frac: float = 0.20,
     I0: float = 0.20,
