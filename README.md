@@ -11,13 +11,13 @@ Codebase for Assignment 3 (EV adoption, coordination traps and policy interventi
 2. Run the starter script from this folder:
    ```bash
    cd "Code/Assignment 3"
-   python example_solution.py
+   python ev_main.py
    ```
 3. Figures are saved into `plots/`.
 
 ## Files in this folder
 
-- `example_solution.py` - starter script for Parts 1, 2 and 3. Look for `# TODO` comments to set your parameters, compute metrics, and define your two policies.
+- `ev_main.py` - starter script for Parts 1, 2 and 3. Look for `# TODO` comments to set your parameters, compute metrics, and define your two policies.
 - `ev_core.py` - the Mesa + NetworkX model (`EVAgent`, `EVStagHuntModel`, degree-normalised Stag Hunt payoffs, synchronous imitation/logit updates, `set_initial_adopters`, and the `(X0, I0)` sweep).
 - `ev_experiments.py` - experiment runners and policy factories (`phase_sweep_X0_vs_I0_df`, `collect_topology_comparison_trials`, `run_timeseries_trial`, `policy_subsidy_factory`, `policy_infrastructure_boost_factory`).
 - `ev_plotting.py` - plotting functions for Figures 1-3 (`plot_phase_X0_vs_I0`, `plot_topology_comparison`, `plot_intervention_comparison`).

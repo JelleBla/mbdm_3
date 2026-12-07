@@ -677,7 +677,7 @@ def run_intervention_example(
 
 
 def main():
-    # quick demo of the older ratio/density/fanchart helpers (for Assignment 3, run example_solution.py instead)
+    # quick demo of the older ratio/density/fanchart helpers (for Assignment 3, run ev_main.py instead)
     n_trials = 30
     T = 200
     scenario = dict(

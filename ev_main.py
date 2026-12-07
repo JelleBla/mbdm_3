@@ -2,8 +2,9 @@
 Assignment 3 starter script - EV adoption, coordination and policy intervention.
 Model-Based Decision Making (2026), University of Amsterdam.
 
-Look for the # TODO comments below to adjust parameters, compute your metrics,
-and define your two competing policies. Run with: python example_solution.py
+All settings are in the block below: the first part is fixed by the assignment, the second part
+holds the choices we are free to make (justify them in the report). Look for the # TODO comments
+to adjust them. Run with: python ev_main.py
 """
 
 import os
@@ -24,107 +25,189 @@ from ev_experiments import (
     subsidy_sweep_end_vs_delta_df,
 )
 from ev_plotting import (
+    plot_infrastructure_policy,
     plot_intervention_comparison,
     plot_phase_X0_vs_I0,
-    plot_subsidy_end_vs_delta,
+    plot_phase_X0_vs_I0_networks,
+    plot_subsidy_policy,
     plot_topology_comparison,
 )
+
+
+# ============================================================
+# Settings
+# ============================================================
+
+# --- fixed by the assignment ---
+N_NODES = 200             # number of agents N
+T = 150                   # time steps per run
+A0 = 1.0                  # base payoff of adopting an EV a0
+B = 1.0                   # payoff of staying with the default (ICE) b
+BETA_I = 2.5              # infrastructure feedback strength beta_I
+G_I = 0.1                 # infrastructure growth rate g_I
+STRATEGY = "imitate"      # strategy update rule
+INIT_METHOD = "random"    # initial adopters are placed at random
+ER_P = 0.03               # Erdos-Renyi edge probability (<k> ~ 6 for N = 200)
+BA_M = 3                  # Barabasi-Albert edges per new node (<k> ~ 6)
+
+# --- free choices ---
+# part 1, baseline tipping landscape on the complete network (plus ER and BA for comparison)
+N_GRID = 30               # (X0, I0) grid of N_GRID x N_GRID cells
+N_SEEDS_PART1 = 50      # seeds per cell on ER and BA (the complete network needs only 1)
+
+# part 2, (X0, I0) near the tipping boundary from part 1 so you see stochastic divergence between runs 
+X0_CRIT = 0.25
+I0_CRIT = 0.50
+N_TRIALS_PART2 = 50
+SEED_BASE_PART2 = 100
+
+# part 3, network and sub-critical starting point (X0, I0) where the unforced baseline stays
+# locked in low adoption; used by the subsidy grid search and every figure 3
+NETWORK_PART3 = "BA"      
+X0_PART3 = 0.125
+I0_PART3 = 0.125
+N_SEEDS_PART3 = 50        # runs per policy and per grid search cell (same seeds, so a grid cell reproduces part 3)
+SEED_BASE_PART3 = 200
+
+# policy 1, subsidy of size SUBSIDY_DELTA_A0 from t = 0 to SUBSIDY_END
+SUBSIDY_END = 2
+SUBSIDY_DELTA_A0 = 2.75
+SUBSIDY_END_VALUES = np.arange(0, 11, 1)              # grid search end times
+SUBSIDY_DELTA_A0_VALUES = np.linspace(0.0, 5.0, 21)   # grid search subsidy sizes
+MIN_VALUES = {"X_final": 0.5, "success_rate": 0.5}    # value a subsidy must reach to count as successful
+
+# policy 2, one-time infrastructure shock of size SHOCK_BOOST, run once for each time in SHOCK_TIMES
+SHOCK_BOOST = 0.70
+SHOCK_TIMES = [0, 5]
+
+NETWORK_NAMES = {
+    "complete": "Complete Network",
+    "ER": f"Erdos-Renyi (p = {ER_P:g})",
+    "BA": f"Barabasi-Albert (m = {BA_M})",
+}
+
+
+def make_scenario(network_type, **extra):
+    # model parameters fixed by the assignment, plus the network and any extra settings (eg X0_frac, I0)
+    scenario = {
+        "a0": A0,
+        "beta_I": BETA_I,
+        "b": B,
+        "g_I": G_I,
+        "network_type": network_type,
+        "n_nodes": N_NODES,
+        "p": ER_P,
+        "m": BA_M,
+        "init_method": INIT_METHOD,
+    }
+    scenario.update(extra)
+    return scenario
 
 
 def run_part1_baseline():
     # Part 1: 2D parameter sweep on the complete network K_200 to map the tipping boundary
     print("\n--- Part 1: Baseline tipping landscape (2D sweep) ---")
 
-    # TODO: adjust grid size if you want a finer heatmap (15x15 is a good starting point)
-    n_grid = 15
-    X0_values = np.linspace(0.0, 1.0, n_grid)
-    I0_values = np.linspace(0.0, 1.0, n_grid)
-    network_types = ["complete", "ER", "BA"]
+    # adjust grid size (N_GRID) if you want a finer heatmap (15x15 is a good starting point)
+    X0_values = np.linspace(0.0, 1.0, N_GRID)
+    I0_values = np.linspace(0.0, 1.0, N_GRID)
+    phase_dfs = {}  # ER and BA heatmaps go side by side in one figure
 
-
-    for network_type in network_types:
+    for network_type in ["complete", "ER", "BA"]:
         # baseline params from the assignment pdf (complete graph K_200, degree-normalised payoffs)
-        scenario_kwargs = {
-            "a0": 1.0,
-            "beta_I": 2.5,
-            "b": 1.0,
-            "g_I": 0.1,
-            "network_type": network_type,
-            "n_nodes": 200,
-            "init_method": "random",
-        }
+        scenario_kwargs = make_scenario(network_type)
 
-        T = 150
-        n_seeds = 15  # justify your number of seeds in the report
+        n_seeds = N_SEEDS_PART1  # justify your number of seeds in the report
 
         # on the complete graph with deterministic imitation all nodes are equivalent, so every seed
         # gives the same result and one run per cell is enough; the sparse networks need n_seeds
         if network_type == "complete":
             n_seeds = 1
-            contour_label = "Tipping Boundary (X*=0.5)"
-        else:
-            contour_label = "Mean X* = 0.5"  # mean over seeds, not a sharp boundary on sparse networks
 
-        print(f"Sweeping {n_grid}x{n_grid} grid over (X0, I0) on {network_type} ({n_seeds} seeds per cell)...")
-        phase_df = phase_sweep_X0_vs_I0_df(
+        print(f"Sweeping {N_GRID}x{N_GRID} grid over (X0, I0) on {network_type} ({n_seeds} seeds per cell)...")
+        phase_dfs[network_type] = phase_sweep_X0_vs_I0_df(
             X0_values=X0_values,
             I0_values=I0_values,
             scenario_kwargs=scenario_kwargs,
             T=T,
             n_seeds=n_seeds,
-            strategy_choice_func="imitate",
+            strategy_choice_func=STRATEGY,
             max_workers=None,
             backend="process",
         )
 
-        out_path = os.path.join(script_dir, "plots", f"figure1_phase_heatmap{n_grid}_{network_type}.png")
-        plot_phase_X0_vs_I0(phase_df, out_path=out_path, contour_label=contour_label)
-        print("saved figure 1 to", out_path)
+    out_path = os.path.join(script_dir, "plots", f"figure1_phase_heatmap{N_GRID}_complete.png")
+    plot_phase_X0_vs_I0(
+        phase_dfs["complete"],
+        out_path=out_path,
+        title="Figure 1: Baseline Tipping Landscape ($X^*$ over $X_0, I_0$)\n1 Seed per Cell",
+    )
+    print("saved figure 1 to", out_path)
 
-    # TODO: compare the empirical boundary in figure 1 against the analytic
+    # ER and BA heatmaps side by side
+    out_path = os.path.join(script_dir, "plots", f"figure1_phase_heatmap{N_GRID}_ER_BA.png")
+    plot_phase_X0_vs_I0_networks(
+        {NETWORK_NAMES[net]: phase_dfs[net] for net in ["ER", "BA"]},
+        out_path=out_path,
+        title=f"Tipping Landscape on Sparse Networks (Mean $X^*$ over $X_0, I_0$, {N_SEEDS_PART1} Seeds per Cell)",
+    )
+    print("saved figure 1 (ER and BA) to", out_path)
+
+    # part 3 network heatmap with the starting point of the policy runs marked
+    out_path = os.path.join(script_dir, "plots", f"figure3_starting_point_{NETWORK_PART3}.png")
+    plot_phase_X0_vs_I0(
+        phase_dfs[NETWORK_PART3],
+        out_path=out_path,
+        title=f"Figure 3: Policy Starting Point ({NETWORK_PART3} Network)\n{N_SEEDS_PART1} Seeds per Cell",
+        contour_label="Mean X* = 0.5",
+        cbar_label="Mean Final Adoption Fraction $X^*$",
+        point=(X0_PART3, I0_PART3, f"Part 3 start ($X_0$ = {X0_PART3:g}, $I_0$ = {I0_PART3:g})"),
+    )
+    print("saved figure 3 (starting point) to", out_path)
+
+    # compare the empirical boundary in figure 1 against the analytic
     # threshold X*(I) = b / (a0 + beta_I * I) from the assignment description
-    pivot = phase_df.pivot(index="I0", columns="X0", values="X_final")
-    print("\nSample of mean final adoption X*(X0, I0):")
+    pivot = phase_dfs["complete"].pivot(index="I0", columns="X0", values="X_final")
+    print("\nSample of final adoption X*(X0, I0) on the complete network:")
     print(pivot.iloc[::3, ::3].round(2))
 
     print("\nAnalytic mean-field threshold X*(I) = b / (a0 + beta_I * I):")
     for I_val in [0.0, 0.25, 0.50, 0.75, 1.0]:
-        a_I = 1.0 + 2.5 * I_val
-        print(f"  I = {I_val:.2f}: a(I) = {a_I:.3f} -> X* = {1.0 / a_I:.3f}")
+        a_I = A0 + BETA_I * I_val
+        print(f"  I = {I_val:.2f}: a(I) = {a_I:.3f} -> X* = {B / a_I:.3f}")
 
-    return phase_df
+    return phase_dfs
 
 
-def run_part2_network_comparison(phase_df=None):
+def run_part2_network_comparison():
     # Part 2: compare ER (p=0.03) and BA (m=3) networks near the tipping boundary
     print("\n--- Part 2: Network structure comparison (ER vs BA) ---")
 
-    # TODO: pick (X0_crit, I0_crit) near the tipping boundary from Part 1 so you see
+    # pick (X0_CRIT, I0_CRIT) near the tipping boundary from Part 1 so you see
     # stochastic divergence between runs (note sparse networks can tip lower than K_200)
-    X0_crit = 0.25
-    I0_crit = 0.50
-    n_trials = 50
-    T = 150
-
-    print(f"Running {n_trials} trials on ER and BA at (X0={X0_crit}, I0={I0_crit})...")
+    print(f"Running {N_TRIALS_PART2} trials on ER and BA at (X0={X0_CRIT}, I0={I0_CRIT})...")
     er_X, er_I, ba_X, ba_I, er_summary, ba_summary = collect_topology_comparison_trials(
-        X0_frac=X0_crit,
-        I0=I0_crit,
-        n_trials=n_trials,
+        X0_frac=X0_CRIT,
+        I0=I0_CRIT,
+        n_trials=N_TRIALS_PART2,
         T=T,
-        n_nodes=200,
-        p=0.03,  # gives <k> ~ 6 for N=200
-        m=3,     # gives <k> ~ 6 for BA
-        seed_base=100,
-        a0=1.0,
-        beta_I=2.5,
-        b=1.0,
-        g_I=0.1,
-        strategy_choice_func="imitate",
+        n_nodes=N_NODES,
+        p=ER_P,  # gives <k> ~ 6 for N=200
+        m=BA_M,  # gives <k> ~ 6 for BA
+        seed_base=SEED_BASE_PART2,
+        a0=A0,
+        beta_I=BETA_I,
+        b=B,
+        g_I=G_I,
+        strategy_choice_func=STRATEGY,
     )
 
     out_path = os.path.join(script_dir, "plots", "figure2_topology_comparison.png")
-    plot_topology_comparison(er_X, er_I, ba_X, ba_I, out_path=out_path)
+    plot_topology_comparison(
+        er_X, er_I, ba_X, ba_I,
+        out_path=out_path,
+        title=f"Figure 2: Network Structure Comparison (ER vs. BA near Tipping, {N_TRIALS_PART2} Seeds per Network)",
+    )
     print("saved figure 2 to", out_path)
 
     # TODO: compute and report the comparison metrics you want (eg success rate, settling time)
@@ -152,177 +235,29 @@ def run_part2_network_comparison(phase_df=None):
     return er_X, er_I, ba_X, ba_I
 
 
-def run_part3_policy_evaluation():
-    # Part 3: design and compare two competing policies against an unforced baseline
-    # policy 1 is a subsidy from t = 0 to subsidy_end of size subsidy_delta_a0 (eg selected by the grid search)
-    print("\n--- Part 3: Policy intervention design ---")
-
-    # TODO: make sure (X0_subcrit, I0_subcrit) sits just below tipping so the
-    # unforced baseline stays locked in low adoption
-    # (same scenario and seeds as run_subsidy_grid_search - keep the two in sync)
-    X0_subcrit = 0.125
-    I0_subcrit = 0.125
-    n_trials = 30  # = n_seeds in run_subsidy_grid_search
-    T = 150
-    seed_base = 200
-
-    scenario = { 
-        "a0": 1.0,
-        "beta_I": 2.5,
-        "b": 1.0,
-        "g_I": 0.1,
-        "I0": I0_subcrit,
-        "network_type": "BA",
-        "n_nodes": 200,
-        "m": 3,
-        "X0_frac": X0_subcrit,
-        "init_method": "random",
-    }
-
-    print(f"Running {n_trials} seeds on BA at (X0={X0_subcrit}, I0={I0_subcrit})...")
-
-    # 1. unforced baseline (no policy)
-    baseline_X = []
-    for i in range(n_trials):
-        x, _, _ = run_timeseries_trial(
-            T=T,
-            scenario_kwargs=scenario,
-            seed=seed_base + i,
-            strategy_choice_func="imitate",
-        )
-        baseline_X.append(x)
-
-    # 2. TODO: define policy_1 using one of the policy factories, eg:
-    #   policy_1 = policy_subsidy_factory(start=0, end=30, delta_a0=0.60)
-    #   policy_1 = policy_infrastructure_boost_factory(start=10, boost=0.30, once=True)
-    subsidy_end = 2
-    subsidy_delta_a0 = 2.75
-    policy_1 = policy_subsidy_factory(start=0, end=subsidy_end, delta_a0=subsidy_delta_a0)
-
-    policy_1_X = []
-    if policy_1 is not None:
-        print("Running policy 1...")
-        for i in range(n_trials):
-            x, _, _ = run_timeseries_trial(
-                T=T,
-                scenario_kwargs=scenario,
-                seed=seed_base + i,
-                policy=policy_1,
-                strategy_choice_func="imitate",
-            )
-            policy_1_X.append(x)
-    else:
-        print("TODO: define policy_1 in run_part3_policy_evaluation()")
-
-    # 3. TODO: define a competing policy_2 (different timing, duration or mechanism), eg:
-    #   policy_2 = policy_subsidy_factory(start=30, end=60, delta_a0=0.60)
-    boost_2 = 0.70
-    policy_2 = policy_infrastructure_boost_factory(start=0, boost=boost_2, once=True)
-
-    policy_2_X = []
-    if policy_2 is not None:
-        print("Running policy 2...")
-        for i in range(n_trials):
-            x, _, _ = run_timeseries_trial(
-                T=T,
-                scenario_kwargs=scenario,
-                seed=seed_base + i,
-                policy=policy_2,
-                strategy_choice_func="imitate",
-            )
-            policy_2_X.append(x)
-    else:
-        print("TODO: define policy_2 in run_part3_policy_evaluation()")
-
-    # 4. plot figure 3 for policy 1and print summary metrics
-    if policy_1_X:
-        out_path = os.path.join(script_dir, "plots", "figure3_policy_evaluation_1.png")
-        plot_intervention_comparison(
-            baseline_X=baseline_X,
-            intervention_X=policy_1_X,
-            policy_label=f"Policy 1: Subsidy $\\Delta a_0$={subsidy_delta_a0:g}",
-            timing_window=(0, subsidy_end),
-            out_path=out_path,
-            title="Figure 3: Policy Intervention vs. Unforced Baseline (BA Network)",
-        )
-        print("saved figure 3 to", out_path)
-
-        b_finals = np.array([x[-1] for x in baseline_X])
-        p1_finals = np.array([x[-1] for x in policy_1_X])
-        print(f"  Baseline: mean final = {b_finals.mean():.3f}, success = {np.mean(b_finals > 0.5)*100:.0f}%")
-        print(f"  Policy 1: mean final = {p1_finals.mean():.3f}, success = {np.mean(p1_finals > 0.5)*100:.0f}%")
-        if policy_2_X:
-            p2_finals = np.array([x[-1] for x in policy_2_X])
-            print(f"  Policy 2: mean final = {p2_finals.mean():.3f}, success = {np.mean(p2_finals > 0.5)*100:.0f}%")
-
-    # 4. plot figure 3 for policy 2 and print summary metrics
-    if policy_2_X:
-        out_path = os.path.join(script_dir, "plots", "figure3_policy_evaluation_2.png")
-        plot_intervention_comparison(
-            baseline_X=baseline_X,
-            intervention_X=policy_2_X,
-            policy_label=f"Policy 2: Infrastructure $\\Delta boost$={boost_2:g}",
-            timing_window=(0, 1),
-            out_path=out_path,
-            title="Figure 3: Policy Intervention vs. Unforced Baseline (BA Network)",
-        )
-        print("saved figure 3 to", out_path)
-
-        b_finals = np.array([x[-1] for x in baseline_X])
-        p1_finals = np.array([x[-1] for x in policy_1_X])
-        print(f"  Baseline: mean final = {b_finals.mean():.3f}, success = {np.mean(b_finals > 0.5)*100:.0f}%")
-        print(f"  Policy 1: mean final = {p1_finals.mean():.3f}, success = {np.mean(p1_finals > 0.5)*100:.0f}%")
-        if policy_2_X:
-            p2_finals = np.array([x[-1] for x in policy_2_X])
-            print(f"  Policy 2: mean final = {p2_finals.mean():.3f}, success = {np.mean(p2_finals > 0.5)*100:.0f}%")
-    else:
-        print("Define policy_1 (and policy_2) to generate figure 3 and see policy metrics.")
-
-
 def run_subsidy_grid_search():
     # Part 3 grid search over the subsidy (policy 1) end time and size delta_a0,
     # with the start time fixed at 0
     print("\n--- Part 3: Subsidy grid search (end time x delta_a0) ---")
 
-    end_values = np.arange(0, 11, 1)  # end = 0 means no subsidy (baseline)
-    delta_a0_values = np.linspace(0.0, 5.0, 21)
+    # same sub-critical scenario as run_part3_policy_evaluation
+    scenario_kwargs = make_scenario(NETWORK_PART3, X0_frac=X0_PART3, I0=I0_PART3)
 
-    # same sub-critical BA scenario as run_part3_policy_evaluation - keep the two in sync
-    scenario_kwargs = {
-        "a0": 1.0,
-        "beta_I": 2.5,
-        "b": 1.0,
-        "g_I": 0.1,
-        "I0": 0.125,
-        "network_type": "BA",
-        "n_nodes": 200,
-        "m": 3,
-        "X0_frac": 0.125,
-        "init_method": "random",
-    }
-
-    T = 150
-    n_seeds = 30
-
-    print(f"Sweeping {len(end_values)}x{len(delta_a0_values)} grid over (end, delta_a0) ({n_seeds} seeds per cell)...")
+    print(f"Sweeping {len(SUBSIDY_END_VALUES)}x{len(SUBSIDY_DELTA_A0_VALUES)} grid over (end, delta_a0) "
+          f"on {NETWORK_PART3} at (X0={X0_PART3}, I0={I0_PART3}) ({N_SEEDS_PART3} seeds per cell)...")
     sweep_df = subsidy_sweep_end_vs_delta_df(
-        end_values=end_values,
-        delta_a0_values=delta_a0_values,
+        end_values=SUBSIDY_END_VALUES,
+        delta_a0_values=SUBSIDY_DELTA_A0_VALUES,
         scenario_kwargs=scenario_kwargs,
         T=T,
-        n_seeds=n_seeds,
-        seed_base=200,  
-        strategy_choice_func="imitate",
+        n_seeds=N_SEEDS_PART3,
+        seed_base=SEED_BASE_PART3,
+        strategy_choice_func=STRATEGY,
         max_workers=None,
         backend="process",
     )
 
-    # one heatmap for mean final adoption and one for success rate (share of runs with X* > 0.5)
-    for value_col in ["success_rate"]:
-        out_path = os.path.join(script_dir, "plots", f"figure4_subsidy_grid_{value_col}.png")
-        plot_subsidy_end_vs_delta(sweep_df, value_col=value_col, out_path=out_path)
-        print("saved figure 4 to", out_path)
-
+    # (the heatmaps of these results are drawn in figure 3 (subsidy) by run_part3_policy_evaluation)
     pivot = sweep_df.pivot(index="delta_a0", columns="end", values="X_final")
     print("\nSample of mean final adoption X*(end, delta_a0):")
     print(pivot.iloc[::2, ::2].round(2))
@@ -335,10 +270,7 @@ def run_subsidy_grid_search():
     subsidised = sweep_df[sweep_df["cost"] > 0].copy()
     cols = ["end", "delta_a0", "cost", "X_final", "success_rate"]
 
-    # pick the value a policy must reach to count as successful, for each metric
-    min_values = {"X_final": 0.5, "success_rate": 0.5}
-
-    for metric, min_value in min_values.items():
+    for metric, min_value in MIN_VALUES.items():
         # 1. cheapest subsidies that reach the minimum value
         reached = sweep_df[sweep_df[metric] >= min_value]
         cheapest = reached.sort_values(["cost", metric], ascending=[True, False]).head(5)
@@ -353,28 +285,137 @@ def run_subsidy_grid_search():
         print(f"\n5 subsidies with the highest {metric} return per cost (baseline {metric} = {baseline_value:.3f}):")
         print(best[cols + [return_col]].round(3).to_string(index=False))
 
-        # heatmap of the return per cost (cost = 0 cells are left out, their return is undefined)
-        out_path = os.path.join(script_dir, "plots", f"figure4_subsidy_grid_{return_col}.png")
-        plot_subsidy_end_vs_delta(subsidised, value_col=return_col, out_path=out_path)
-        print("saved figure 4 to", out_path)
+        # keep the return per cost in sweep_df for figure 3 (subsidy) (NaN for cost = 0 cells, their return is undefined)
+        sweep_df[return_col] = subsidised[return_col]
 
-    # selected combination for policy 1 in run_part3_policy_evaluation: highest X_final return per cost
+    # selected combination for policy 1: highest X_final return per cost
     selected = subsidised.sort_values(["X_final_return_per_cost", "X_final"], ascending=[False, False]).iloc[0]
     selected_end, selected_delta_a0 = int(selected["end"]), float(selected["delta_a0"])
-    print(f"\nSelected for policy 1: end = {selected_end}, delta_a0 = {selected_delta_a0:g} (highest X_final return per cost)")
+    print(f"\nSuggestion for policy 1: end = {selected_end}, delta_a0 = {selected_delta_a0:g} (highest X_final return per cost)")
+    print(f"Used for policy 1 (SUBSIDY_END, SUBSIDY_DELTA_A0): end = {SUBSIDY_END}, delta_a0 = {SUBSIDY_DELTA_A0:g}")
 
     return sweep_df, selected_end, selected_delta_a0
+
+
+def run_part3_policy_evaluation(sweep_df=None):
+    # Part 3: design and compare two competing policies against an unforced baseline
+    # policy 1 is a subsidy from t = 0 to SUBSIDY_END of size SUBSIDY_DELTA_A0 (eg picked from the grid search),
+    # policy 2 is a one-time infrastructure shock at different times
+    # sweep_df: results of run_subsidy_grid_search, shown as heatmaps above the subsidy runs in figure 3 (subsidy)
+    print("\n--- Part 3: Policy intervention design ---")
+
+    # TODO: make sure (X0_PART3, I0_PART3) sits just below tipping so the
+    # unforced baseline stays locked in low adoption
+    # (same scenario and seeds as run_subsidy_grid_search)
+    scenario = make_scenario(NETWORK_PART3, X0_frac=X0_PART3, I0=I0_PART3)
+    network_label = f"{NETWORK_PART3} Network"
+
+    print(f"Running {N_SEEDS_PART3} seeds on {NETWORK_PART3} at (X0={X0_PART3}, I0={I0_PART3})...")
+
+    # 1. unforced baseline (no policy)
+    baseline_X = []
+    for i in range(N_SEEDS_PART3):
+        x, _, _ = run_timeseries_trial(
+            T=T,
+            scenario_kwargs=scenario,
+            seed=SEED_BASE_PART3 + i,
+            strategy_choice_func=STRATEGY,
+        )
+        baseline_X.append(x)
+
+    # 2. TODO: define policy_1 using one of the policy factories, eg:
+    #   policy_1 = policy_subsidy_factory(start=0, end=30, delta_a0=0.60)
+    #   policy_1 = policy_infrastructure_boost_factory(start=10, boost=0.30, once=True)
+    policy_1 = policy_subsidy_factory(start=0, end=SUBSIDY_END, delta_a0=SUBSIDY_DELTA_A0)
+
+    policy_1_X = []
+    if policy_1 is not None:
+        print("Running policy 1...")
+        for i in range(N_SEEDS_PART3):
+            x, _, _ = run_timeseries_trial(
+                T=T,
+                scenario_kwargs=scenario,
+                seed=SEED_BASE_PART3 + i,
+                policy=policy_1,
+                strategy_choice_func=STRATEGY,
+            )
+            policy_1_X.append(x)
+    else:
+        print("TODO: define policy_1 in run_part3_policy_evaluation()")
+
+    # 3. policy 2: one-time infrastructure shock of size SHOCK_BOOST, run once for each time in SHOCK_TIMES
+    # TODO: choose the shock size and the times of the infrastructure shock
+    policy_2_X = {}  # shock time -> list of X(t) traces
+    for t_shock in SHOCK_TIMES:
+        print(f"Running policy 2 (shock at t = {t_shock})...")
+        policy_2 = policy_infrastructure_boost_factory(start=t_shock, boost=SHOCK_BOOST, once=True)
+        policy_2_X[t_shock] = []
+        for i in range(N_SEEDS_PART3):
+            x, _, _ = run_timeseries_trial(
+                T=T,
+                scenario_kwargs=scenario,
+                seed=SEED_BASE_PART3 + i,
+                policy=policy_2,
+                strategy_choice_func=STRATEGY,
+            )
+            policy_2_X[t_shock].append(x)
+
+    # 4. figure 3 (infrastructure): policy 2, one panel per shock time
+    out_path = os.path.join(script_dir, "plots", "figure3_infrastructure_policy.png")
+    plot_infrastructure_policy(
+        baseline_X=baseline_X,
+        shock_runs=policy_2_X,
+        boost=SHOCK_BOOST,
+        out_path=out_path,
+        title=f"Figure 3: Infrastructure Shock vs. Unforced Baseline ({network_label}, {N_SEEDS_PART3} Seeds)",
+    )
+    print("saved figure 3 (infrastructure) to", out_path)
+
+    # 5. figure 3 (subsidy): policy 1, grid search heatmaps on top and the chosen subsidy over time below
+    # (without grid search results, only the plot over time is made)
+    if sweep_df is not None:
+        out_path = os.path.join(script_dir, "plots", "figure3_subsidy_policy.png")
+        plot_subsidy_policy(
+            sweep_df=sweep_df,
+            baseline_X=baseline_X,
+            subsidy_X=policy_1_X,
+            subsidy_end=SUBSIDY_END,
+            subsidy_delta_a0=SUBSIDY_DELTA_A0,
+            T=T,
+            out_path=out_path,
+            title=f"Figure 3: Subsidy Policy ({network_label}, {N_SEEDS_PART3} Seeds per Cell and per Policy)",
+        )
+    else:
+        out_path = os.path.join(script_dir, "plots", "figure3_subsidy_policy_over_time.png")
+        plot_intervention_comparison(
+            baseline_X=baseline_X,
+            intervention_X=policy_1_X,
+            policy_label=f"Policy 1: Subsidy $\\Delta a_0$={SUBSIDY_DELTA_A0:g}",
+            timing_window=(0, SUBSIDY_END),
+            out_path=out_path,
+            title=f"Figure 3: Subsidy vs. Unforced Baseline ({network_label}, {N_SEEDS_PART3} Seeds)",
+        )
+    print("saved figure 3 (subsidy) to", out_path)
+
+    # summary metrics
+    b_finals = np.array([x[-1] for x in baseline_X])
+    p1_finals = np.array([x[-1] for x in policy_1_X])
+    print(f"  Baseline: mean final = {b_finals.mean():.3f}, success = {np.mean(b_finals > 0.5)*100:.0f}%")
+    print(f"  Policy 1: mean final = {p1_finals.mean():.3f}, success = {np.mean(p1_finals > 0.5)*100:.0f}%")
+    for t_shock, shock_X in policy_2_X.items():
+        p2_finals = np.array([x[-1] for x in shock_X])
+        print(f"  Policy 2 (shock at t = {t_shock}): mean final = {p2_finals.mean():.3f}, success = {np.mean(p2_finals > 0.5)*100:.0f}%")
 
 
 def main():
     os.makedirs(os.path.join(script_dir, "plots"), exist_ok=True)
     print("Assignment 3 starter script (Model-Based Decision Making 2026)")
 
-    phase_df = run_part1_baseline()
-    run_part2_network_comparison(phase_df)
-    run_part3_policy_evaluation()
-    run_subsidy_grid_search()
-    
+    run_part1_baseline()
+    run_part2_network_comparison()
+    # grid search first, so figure 3 (subsidy) in part 3 can show its heatmaps above the chosen subsidy
+    sweep_df, _, _ = run_subsidy_grid_search()
+    run_part3_policy_evaluation(sweep_df)
 
     print("\nDone - figures saved in plots/")
 

@@ -40,31 +40,31 @@ def _prepare_out_path(out_path: Optional[str], default_filename: str) -> str:
 # Assignment 3 main figures (Figures 1, 2 and 3)
 # ============================================================
 
-def plot_phase_X0_vs_I0(
-    phase_df: pd.DataFrame,
-    out_path: Optional[str] = None,
-    title: str = "Figure 1: Baseline Tipping Landscape ($X^*$ over $X_0, I_0$)",
-    contour_label: str = "Tipping Boundary (X*=0.5)",
-) -> str:
-    # 2D heatmap of final adoption X* over (X0, I0), expects columns ['X0', 'I0', 'X_final']
-    # (the 0.5 contour is a sharp tipping boundary only on the complete network, pass another label otherwise)
+def _centred_extent(xs: np.ndarray, ys: np.ndarray) -> list:
+    # imshow extent that centres every cell on its grid value: the image reaches half a grid step
+    # beyond the first and last value (with extent=[first, last] the cells shift and their edges
+    # end up at uneven positions)
+    dx = (xs[-1] - xs[0]) / max(len(xs) - 1, 1) / 2
+    dy = (ys[-1] - ys[0]) / max(len(ys) - 1, 1) / 2
+    return [xs[0] - dx, xs[-1] + dx, ys[0] - dy, ys[-1] + dy]
+
+
+def _draw_phase_heatmap(ax, phase_df: pd.DataFrame, contour_label: str):
+    # draws the 2D heatmap of final adoption X* over (X0, I0) on ax, expects columns ['X0', 'I0', 'X_final']
     pivot = phase_df.pivot(index="I0", columns="X0", values="X_final").sort_index().sort_index(axis=1)
     I0s = pivot.index.to_numpy()
     X0s = pivot.columns.to_numpy()
     Z = pivot.to_numpy()
 
-    fig, ax = plt.subplots(figsize=(7.5, 5.5), constrained_layout=True)
     im = ax.imshow(
         Z,
         origin="lower",
-        extent=[X0s[0], X0s[-1], I0s[0], I0s[-1]],
+        extent=_centred_extent(X0s, I0s),
         aspect="auto",
         vmin=0.0,
         vmax=1.0,
         cmap="viridis",
     )
-    cbar = fig.colorbar(im, ax=ax)
-    cbar.set_label("Final Adoption Fraction $X^*$", fontsize=11)
 
     # draw red contour at X* = 0.5 (only if the grid actually crosses 0.5)
     if Z.min() < 0.5 < Z.max():
@@ -74,10 +74,56 @@ def plot_phase_X0_vs_I0(
 
     ax.set_xlabel("Initial Adoption Fraction $X_0$", fontsize=12)
     ax.set_ylabel("Initial Infrastructure $I_0$", fontsize=12)
-    ax.set_title(title, fontsize=13, fontweight="bold")
     ax.grid(True, alpha=0.15, linestyle=":")
+    return im
+
+
+def plot_phase_X0_vs_I0(
+    phase_df: pd.DataFrame,
+    out_path: Optional[str] = None,
+    title: str = "Figure 1: Baseline Tipping Landscape ($X^*$ over $X_0, I_0$)",
+    contour_label: str = "Tipping Boundary (X*=0.5)",
+    cbar_label: str = "Final Adoption Fraction $X^*$",
+    point: Optional[tuple[float, float, str]] = None,
+) -> str:
+    # 2D heatmap of final adoption X* over (X0, I0), expects columns ['X0', 'I0', 'X_final']
+    # point: optional (X0, I0, label) marked with a dot, eg the starting point of the part 3 policy runs
+    fig, ax = plt.subplots(figsize=(7.5, 5.5), constrained_layout=True)
+    im = _draw_phase_heatmap(ax, phase_df, contour_label=contour_label)
+    cbar = fig.colorbar(im, ax=ax)
+    cbar.set_label(cbar_label, fontsize=11)
+    if point is not None:
+        ax.plot(point[0], point[1], marker="o", markersize=10, color="red",
+                markeredgecolor="white", linestyle="none", label=point[2])
+        ax.legend(loc="upper right", fontsize=9)
+    ax.set_title(title, fontsize=13, fontweight="bold")
 
     out_path = _prepare_out_path(out_path, "figure1_phase_heatmap.png")
+    fig.savefig(out_path, dpi=160)
+    plt.close(fig)
+    return out_path
+
+
+def plot_phase_X0_vs_I0_networks(
+    phase_dfs: dict,
+    out_path: Optional[str] = None,
+    title: str = "Tipping Landscape on Sparse Networks (Mean $X^*$ over $X_0, I_0$)",
+) -> str:
+    # figure 1 heatmaps side by side for several networks (eg ER and BA), phase_dfs maps panel title -> phase_df
+    # the 0.5 contour is the mean over seeds here, not a sharp tipping boundary as on the complete network
+    fig, axes = plt.subplots(1, len(phase_dfs), figsize=(6.5 * len(phase_dfs), 5.5), sharey=True, constrained_layout=True)
+    axes = np.atleast_1d(axes)
+    for ax, (label, phase_df) in zip(axes, phase_dfs.items()):
+        im = _draw_phase_heatmap(ax, phase_df, contour_label="Mean X* = 0.5")
+        ax.set_title(label, fontsize=12, fontweight="bold")
+    for ax in axes[1:]:
+        ax.set_ylabel("")
+
+    cbar = fig.colorbar(im, ax=axes)
+    cbar.set_label("Mean Final Adoption Fraction $X^*$", fontsize=11)
+    fig.suptitle(title, fontsize=13, fontweight="bold")
+
+    out_path = _prepare_out_path(out_path, "figure1_phase_heatmap_networks.png")
     fig.savefig(out_path, dpi=160)
     plt.close(fig)
     return out_path
@@ -137,16 +183,16 @@ def plot_topology_comparison(
     return out_path
 
 
-def plot_intervention_comparison(
+def _draw_intervention(
+    ax,
     baseline_X: list[np.ndarray],
     intervention_X: list[np.ndarray],
-    policy_label: str = "Intervention",
+    policy_label: str,
     timing_window: Optional[tuple[int, int]] = None,
-    out_path: Optional[str] = None,
-    title: str = "Figure 3: Policy Intervention vs. Baseline",
-) -> str:
-    # compares unforced baseline runs against a policy intervention ensemble
-    fig, ax = plt.subplots(figsize=(9, 5.2), constrained_layout=True)
+    shock_time: Optional[int] = None,
+):
+    # draws unforced baseline runs against a policy intervention ensemble on ax
+    # (timing_window shades a policy window, shock_time marks a one-time intervention)
     t = np.arange(len(baseline_X[0]))
 
     b_mat = np.vstack(baseline_X)
@@ -166,13 +212,28 @@ def plot_intervention_comparison(
 
     if timing_window is not None:
         ax.axvspan(timing_window[0], timing_window[1], color="gold", alpha=0.2, label=f"Active Window [{timing_window[0]}, {timing_window[1]}]")
+    if shock_time is not None:
+        ax.axvline(shock_time, color="goldenrod", linestyle="--", linewidth=2.0, label=f"Shock at t = {shock_time}")
 
     ax.set_xlabel("Time Step $t$", fontsize=12)
     ax.set_ylabel("Adoption Fraction $X(t)$", fontsize=12)
-    ax.set_title(title, fontsize=13, fontweight="bold")
     ax.set_ylim(-0.02, 1.02)
     ax.grid(True, alpha=0.25, linestyle=":")
     ax.legend(loc="center right", fontsize=10)
+
+
+def plot_intervention_comparison(
+    baseline_X: list[np.ndarray],
+    intervention_X: list[np.ndarray],
+    policy_label: str = "Intervention",
+    timing_window: Optional[tuple[int, int]] = None,
+    out_path: Optional[str] = None,
+    title: str = "Figure 3: Policy Intervention vs. Baseline",
+) -> str:
+    # compares unforced baseline runs against a policy intervention ensemble
+    fig, ax = plt.subplots(figsize=(9, 5.2), constrained_layout=True)
+    _draw_intervention(ax, baseline_X, intervention_X, policy_label, timing_window=timing_window)
+    ax.set_title(title, fontsize=13, fontweight="bold")
 
     out_path = _prepare_out_path(out_path, "figure3_policy_evaluation.png")
     fig.savefig(out_path, dpi=160)
@@ -180,58 +241,110 @@ def plot_intervention_comparison(
     return out_path
 
 
-def plot_subsidy_end_vs_delta(
-    sweep_df: pd.DataFrame,
-    value_col: str = "X_final",
+def plot_infrastructure_policy(
+    baseline_X: list[np.ndarray],
+    shock_runs: dict,
+    boost: float,
     out_path: Optional[str] = None,
-    title: Optional[str] = None,
+    title: str = "Figure 3: Infrastructure Shock vs. Unforced Baseline",
 ) -> str:
+    # one panel per shock time, side by side, each comparing the shock runs against the unforced baseline
+    # shock_runs maps shock time -> list of X(t) traces
+    fig, axes = plt.subplots(1, len(shock_runs), figsize=(7.5 * len(shock_runs), 5.2), sharey=True, constrained_layout=True)
+    axes = np.atleast_1d(axes)
+    for ax, (t_shock, shock_X) in zip(axes, shock_runs.items()):
+        _draw_intervention(ax, baseline_X, shock_X, policy_label=f"Shock $\\Delta I$={boost:g}", shock_time=t_shock)
+        ax.set_title(f"Infrastructure Shock at t = {t_shock}", fontsize=12, fontweight="bold")
+    for ax in axes[1:]:
+        ax.set_ylabel("")
+    fig.suptitle(title, fontsize=13, fontweight="bold")
+
+    out_path = _prepare_out_path(out_path, "figure3_infrastructure_policy.png")
+    fig.savefig(out_path, dpi=160)
+    plt.close(fig)
+    return out_path
+
+
+def _draw_subsidy_heatmap(ax, sweep_df: pd.DataFrame, value_col: str):
     # same heatmap as figure 1, but over (end, delta_a0), expects columns ['end', 'delta_a0', value_col]
-    # with value_col 'X_final' (mean final adoption), 'success_rate', or the return per cost of either
-    # colorbar label, contour label (None = no contour) and title name for each value we can plot
+    # with value_col 'success_rate' or 'success_rate_return_per_cost'; returns (image, colorbar label)
+    # colorbar label and contour label (None = no contour) for each value we can plot
     labels = {
-        "X_final": ("Final Adoption Fraction $X^*$", "Mean X* = 0.5", "$X^*$"),
-        "success_rate": ("Success Rate (share of runs with $X^* > 0.5$)", "50% Success", "Success Rate"),
-        "X_final_return_per_cost": ("Increase in $X^*$ over Baseline per Unit Cost", None, "$X^*$ Return per Cost"),
-        "success_rate_return_per_cost": ("Increase in Success Rate over Baseline per Unit Cost", None, "Success Rate Return per Cost"),
+        "success_rate": ("Success Rate (share of runs with $X^* > 0.5$)", "50% Success"),
+        "success_rate_return_per_cost": ("Increase in Success Rate over Baseline per Unit Cost", None),
     }
-    cbar_label, contour_label, name = labels[value_col]
-    if title is None:
-        title = f"Figure 4: Subsidy Grid Search, {name} after 150 Steps"
+    cbar_label, contour_label = labels[value_col]
 
     pivot = sweep_df.pivot(index="delta_a0", columns="end", values=value_col).sort_index().sort_index(axis=1)
+    # cost = 0 cells (no subsidy) have no return per cost (NaN), show them as 0 instead of leaving them blank
+    pivot = pivot.fillna(0.0)
     deltas = pivot.index.to_numpy()
     ends = pivot.columns.to_numpy()
     Z = pivot.to_numpy()
 
-    # fractions use the 0-1 scale of figure 1, returns per cost go up to their own maximum
-    vmax = 1.0 if value_col in ("X_final", "success_rate") else float(np.nanmax(Z))
+    # success rate uses the 0-1 scale of figure 1, return per cost goes up to its own maximum
+    vmax = 1.0 if value_col == "success_rate" else float(np.nanmax(Z))
 
-    fig, ax = plt.subplots(figsize=(7.5, 5.5), constrained_layout=True)
     im = ax.imshow(
         Z,
         origin="lower",
-        extent=[ends[0], ends[-1], deltas[0], deltas[-1]],
+        extent=_centred_extent(ends, deltas),
         aspect="auto",
         vmin=0.0,
         vmax=vmax,
         cmap="viridis",
     )
-    cbar = fig.colorbar(im, ax=ax)
-    cbar.set_label(cbar_label, fontsize=11)
 
     # draw red contour at 0.5 (only if the grid actually crosses 0.5)
     if contour_label is not None and Z.min() < 0.5 < Z.max():
         end_grid, delta_grid = np.meshgrid(ends, deltas)
-        cs = ax.contour(end_grid, delta_grid, Z, levels=[0.5], colors="red", linewidths=2.0)
-        ax.clabel(cs, inline=True, fontsize=10, fmt={0.5: contour_label})
+        ax.contour(end_grid, delta_grid, Z, levels=[0.5], colors="red", linewidths=2.0)
+        # label the contour in the legend instead of on the line, so the label cannot cover the chosen subsidy dot
+        ax.plot([], [], color="red", linewidth=2.0, label=contour_label)
 
+    ax.set_xticks(ends)  # a tick at every end time in the grid
     ax.set_xlabel("Subsidy End Time (start = 0)", fontsize=12)
     ax.set_ylabel(r"Subsidy Size $\Delta a_0$", fontsize=12)
-    ax.set_title(title, fontsize=13, fontweight="bold")
     ax.grid(True, alpha=0.15, linestyle=":")
+    return im, cbar_label
 
-    out_path = _prepare_out_path(out_path, f"figure4_subsidy_grid_{value_col}.png")
+
+def plot_subsidy_policy(
+    sweep_df: pd.DataFrame,
+    baseline_X: list[np.ndarray],
+    subsidy_X: list[np.ndarray],
+    subsidy_end: int,
+    subsidy_delta_a0: float,
+    T: int = 150,
+    out_path: Optional[str] = None,
+    title: str = "Figure 3: Subsidy Policy",
+) -> str:
+    # top: success rate and its return per cost from the subsidy grid search, with the chosen subsidy marked
+    # bottom: X(t) of the chosen subsidy against the unforced baseline
+    # sweep_df needs columns ['end', 'delta_a0', 'success_rate', 'success_rate_return_per_cost']
+    # T: number of steps per run, shown in the panel titles
+    fig = plt.figure(figsize=(14, 10), constrained_layout=True)
+    grid = fig.add_gridspec(2, 2)
+    heatmaps = [
+        (fig.add_subplot(grid[0, 0]), "success_rate", f"Success Rate after {T} Steps"),
+        (fig.add_subplot(grid[0, 1]), "success_rate_return_per_cost", f"Success Rate Return per Cost after {T} Steps"),
+    ]
+    for ax, value_col, panel_title in heatmaps:
+        im, cbar_label = _draw_subsidy_heatmap(ax, sweep_df, value_col)
+        cbar = fig.colorbar(im, ax=ax)
+        cbar.set_label(cbar_label, fontsize=10)
+        ax.plot(subsidy_end, subsidy_delta_a0, marker="o", markersize=10, color="red",
+                markeredgecolor="white", linestyle="none", label="Subsidy shown below")
+        ax.legend(loc="lower right", fontsize=9)
+        ax.set_title(panel_title, fontsize=12, fontweight="bold")
+
+    ax_time = fig.add_subplot(grid[1, :])
+    _draw_intervention(ax_time, baseline_X, subsidy_X, policy_label=f"Subsidy $\\Delta a_0$={subsidy_delta_a0:g}",
+                       timing_window=(0, subsidy_end))
+    ax_time.set_title("Chosen Subsidy vs. Unforced Baseline", fontsize=12, fontweight="bold")
+    fig.suptitle(title, fontsize=14, fontweight="bold")
+
+    out_path = _prepare_out_path(out_path, "figure3_subsidy_policy.png")
     fig.savefig(out_path, dpi=160)
     plt.close(fig)
     return out_path
