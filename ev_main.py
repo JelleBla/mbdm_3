@@ -111,8 +111,10 @@ def run_part1_baseline():
     # adjust grid size (N_GRID) if you want a finer heatmap (15x15 is a good starting point)
     X0_values = np.linspace(0.0, 1.0, N_GRID)
     I0_values = np.linspace(0.0, 1.0, N_GRID)
-    phase_dfs = {}  # ER and BA heatmaps go side by side in one figure
+    phase_dfs = {}  # complete, ER and BA heatmaps go together in one figure
+    seeds_per_cell = {}  # seeds used per network, shown in the panel titles
 
+    # network_type must be lowercase "complete": ev_core treats any unknown name as an ER graph
     for network_type in ["complete", "ER", "BA"]:
         # baseline params from the assignment pdf (complete graph K_200, degree-normalised payoffs)
         scenario_kwargs = make_scenario(network_type)
@@ -123,6 +125,7 @@ def run_part1_baseline():
         # gives the same result and one run per cell is enough; the sparse networks need n_seeds
         if network_type == "complete":
             n_seeds = 1
+        seeds_per_cell[network_type] = n_seeds
 
         print(f"Sweeping {N_GRID}x{N_GRID} grid over (X0, I0) on {network_type} ({n_seeds} seeds per cell)...")
         phase_dfs[network_type] = phase_sweep_X0_vs_I0_df(
@@ -144,14 +147,18 @@ def run_part1_baseline():
     )
     print("saved figure 1 to", out_path)
 
-    # ER and BA heatmaps side by side
-    out_path = os.path.join(script_dir, "plots", f"figure1_phase_heatmap{N_GRID}_ER_BA.png")
+    # complete network on the top row, ER and BA below it, each panel titled with its seeds per cell
+    out_path = os.path.join(script_dir, "plots", f"figure1_phase_heatmap{N_GRID}_Complete_ER_BA.png")
+    panels = {}
+    for net in ["complete", "ER", "BA"]:
+        n = seeds_per_cell[net]
+        panels[f"{NETWORK_NAMES[net]}\n{n} Seed{'' if n == 1 else 's'} per Cell"] = phase_dfs[net]
     plot_phase_X0_vs_I0_networks(
-        {NETWORK_NAMES[net]: phase_dfs[net] for net in ["ER", "BA"]},
+        panels,
         out_path=out_path,
-        title=f"Tipping Landscape on Sparse Networks (Mean $X^*$ over $X_0, I_0$, {N_SEEDS_PART1} Seeds per Cell)",
+        title="Figure 1: Tipping Landscape on Networks (Mean $X^*$ over $X_0, I_0$)",
     )
-    print("saved figure 1 (ER and BA) to", out_path)
+    print("saved figure 1 (complete, ER and BA) to", out_path)
 
     # part 3 network heatmap with the starting point of the policy runs marked
     out_path = os.path.join(script_dir, "plots", f"figure3_starting_point_{NETWORK_PART3}.png")
@@ -202,11 +209,26 @@ def run_part2_network_comparison():
         strategy_choice_func=STRATEGY,
     )
 
+    def compute_settling_time(x_series, threshold=0.02, window=10):
+        # first step where the curve stays within `threshold` of its final value
+        final_val = x_series[-1]
+        for t in range(len(x_series) - window):
+            if np.all(np.abs(x_series[t:] - final_val) < threshold):
+                return t
+        return len(x_series)
+
+    # settle times are computed before plotting, figure 2 lists their mean +- std over all runs and over the
+    # successful runs of each network
+    er_settle = [compute_settling_time(x) for x in er_X]
+    ba_settle = [compute_settling_time(x) for x in ba_X]
+
     out_path = os.path.join(script_dir, "plots", "figure2_topology_comparison.png")
     plot_topology_comparison(
         er_X, er_I, ba_X, ba_I,
         out_path=out_path,
-        title=f"Figure 2: Network Structure Comparison (ER vs. BA near Tipping, {N_TRIALS_PART2} Seeds per Network)",
+        title=f"Figure 2: Network Structure Comparison (ER vs. BA near Tipping)\n{N_TRIALS_PART2} Seeds per Network",
+        er_settle=er_settle,
+        ba_settle=ba_settle,
     )
     print("saved figure 2 to", out_path)
 
@@ -217,17 +239,6 @@ def run_part2_network_comparison():
     ba_success = np.mean(ba_finals > 0.5) * 100
     er_mean_adoption = np.mean(er_finals)
     ba_mean_adoption = np.mean(ba_finals)
-
-    def compute_settling_time(x_series, threshold=0.02, window=10):
-        # first step where the curve stays within `threshold` of its final value
-        final_val = x_series[-1]
-        for t in range(len(x_series) - window):
-            if np.all(np.abs(x_series[t:] - final_val) < threshold):
-                return t
-        return len(x_series)
-
-    er_settle = [compute_settling_time(x) for x in er_X]
-    ba_settle = [compute_settling_time(x) for x in ba_X]
 
     print(f"  ER success = {er_success:.1f}%, median settle = {np.median(er_settle):.1f} steps, mean adoption = {er_mean_adoption:.2f}")
     print(f"  BA success = {ba_success:.1f}%, median settle = {np.median(ba_settle):.1f} steps, mean adoption = {ba_mean_adoption:.2f}")
@@ -314,14 +325,16 @@ def run_part3_policy_evaluation(sweep_df=None):
 
     # 1. unforced baseline (no policy)
     baseline_X = []
+    baseline_I = []  # infrastructure I(t), shown under the adoption in figure 3 (infrastructure)
     for i in range(N_SEEDS_PART3):
-        x, _, _ = run_timeseries_trial(
+        x, I_trace, _ = run_timeseries_trial(
             T=T,
             scenario_kwargs=scenario,
             seed=SEED_BASE_PART3 + i,
             strategy_choice_func=STRATEGY,
         )
         baseline_X.append(x)
+        baseline_I.append(I_trace)
 
     # 2. TODO: define policy_1 using one of the policy factories, eg:
     #   policy_1 = policy_subsidy_factory(start=0, end=30, delta_a0=0.60)
@@ -346,12 +359,14 @@ def run_part3_policy_evaluation(sweep_df=None):
     # 3. policy 2: one-time infrastructure shock of size SHOCK_BOOST, run once for each time in SHOCK_TIMES
     # TODO: choose the shock size and the times of the infrastructure shock
     policy_2_X = {}  # shock time -> list of X(t) traces
+    policy_2_I = {}  # shock time -> list of I(t) traces
     for t_shock in SHOCK_TIMES:
         print(f"Running policy 2 (shock at t = {t_shock})...")
         policy_2 = policy_infrastructure_boost_factory(start=t_shock, boost=SHOCK_BOOST, once=True)
         policy_2_X[t_shock] = []
+        policy_2_I[t_shock] = []
         for i in range(N_SEEDS_PART3):
-            x, _, _ = run_timeseries_trial(
+            x, I_trace, _ = run_timeseries_trial(
                 T=T,
                 scenario_kwargs=scenario,
                 seed=SEED_BASE_PART3 + i,
@@ -359,15 +374,19 @@ def run_part3_policy_evaluation(sweep_df=None):
                 strategy_choice_func=STRATEGY,
             )
             policy_2_X[t_shock].append(x)
+            policy_2_I[t_shock].append(I_trace)
 
-    # 4. figure 3 (infrastructure): policy 2, one panel per shock time
+    # 4. figure 3 (infrastructure): policy 2, one column per shock time with adoption X(t) on top
+    # and infrastructure I(t) underneath
     out_path = os.path.join(script_dir, "plots", "figure3_infrastructure_policy.png")
     plot_infrastructure_policy(
         baseline_X=baseline_X,
+        baseline_I=baseline_I,
         shock_runs=policy_2_X,
+        shock_I_runs=policy_2_I,
         boost=SHOCK_BOOST,
         out_path=out_path,
-        title=f"Figure 3: Infrastructure Shock vs. Unforced Baseline ({network_label}, {N_SEEDS_PART3} Seeds)",
+        title=f"Figure 3b: Infrastructure Shock vs. Unforced Baseline\n{network_label}, {N_SEEDS_PART3} Seeds",
     )
     print("saved figure 3 (infrastructure) to", out_path)
 
@@ -383,7 +402,7 @@ def run_part3_policy_evaluation(sweep_df=None):
             subsidy_delta_a0=SUBSIDY_DELTA_A0,
             T=T,
             out_path=out_path,
-            title=f"Figure 3: Subsidy Policy ({network_label}, {N_SEEDS_PART3} Seeds per Cell and per Policy)",
+            title=f"Figure 3a: Subsidy Policy\n{network_label}, {N_SEEDS_PART3} Seeds per Cell and per Policy",
         )
     else:
         out_path = os.path.join(script_dir, "plots", "figure3_subsidy_policy_over_time.png")
@@ -393,7 +412,7 @@ def run_part3_policy_evaluation(sweep_df=None):
             policy_label=f"Policy 1: Subsidy $\\Delta a_0$={SUBSIDY_DELTA_A0:g}",
             timing_window=(0, SUBSIDY_END),
             out_path=out_path,
-            title=f"Figure 3: Subsidy vs. Unforced Baseline ({network_label}, {N_SEEDS_PART3} Seeds)",
+            title=f"Figure 3a: Subsidy vs. Unforced Baseline\n{network_label}, {N_SEEDS_PART3} Seeds",
         )
     print("saved figure 3 (subsidy) to", out_path)
 
