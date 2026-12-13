@@ -139,15 +139,8 @@ def run_part1_baseline():
             backend="process",
         )
 
-    out_path = os.path.join(script_dir, "plots", f"figure1_phase_heatmap{N_GRID}_complete.png")
-    plot_phase_X0_vs_I0(
-        phase_dfs["complete"],
-        out_path=out_path,
-        title="Figure 1: Baseline Tipping Landscape ($X^*$ over $X_0, I_0$)\n1 Seed per Cell",
-    )
-    print("saved figure 1 to", out_path)
-
-    # complete network on the top row, ER and BA below it, each panel titled with its seeds per cell
+    # figure 1: complete network (1a) on the top row, ER (1b) and BA (1c) below it, each panel titled with its
+    # seeds per cell; every panel is also saved on its own (..._1a.png, ..._1b.png, ..._1c.png)
     out_path = os.path.join(script_dir, "plots", f"figure1_phase_heatmap{N_GRID}_Complete_ER_BA.png")
     panels = {}
     for net in ["complete", "ER", "BA"]:
@@ -158,15 +151,15 @@ def run_part1_baseline():
         out_path=out_path,
         title="Figure 1: Tipping Landscape on Networks (Mean $X^*$ over $X_0, I_0$)",
     )
-    print("saved figure 1 (complete, ER and BA) to", out_path)
+    print("saved figure 1 (complete, ER and BA, plus each panel on its own) to", out_path)
 
     # part 3 network heatmap with the starting point of the policy runs marked
     out_path = os.path.join(script_dir, "plots", f"figure3_starting_point_{NETWORK_PART3}.png")
     plot_phase_X0_vs_I0(
         phase_dfs[NETWORK_PART3],
         out_path=out_path,
-        title=f"Figure 3: Policy Starting Point ({NETWORK_PART3} Network)\n{N_SEEDS_PART1} Seeds per Cell",
-        contour_label="Mean X* = 0.5",
+        title=f"Figure 3: Policy Starting Point\n{NETWORK_PART3} Network, {N_SEEDS_PART1} Seeds per Cell",
+        contour_label="Mean $X^* = 0.5$",
         cbar_label="Mean Final Adoption Fraction $X^*$",
         point=(X0_PART3, I0_PART3, f"Part 3 start ($X_0$ = {X0_PART3:g}, $I_0$ = {I0_PART3:g})"),
     )
@@ -226,7 +219,7 @@ def run_part2_network_comparison():
     plot_topology_comparison(
         er_X, er_I, ba_X, ba_I,
         out_path=out_path,
-        title=f"Figure 2: Network Structure Comparison (ER vs. BA near Tipping)\n{N_TRIALS_PART2} Seeds per Network",
+        title=f"Figure 2: Network Structure Comparison\nER vs. BA near Tipping, {N_TRIALS_PART2} Seeds per Network",
         er_settle=er_settle,
         ba_settle=ba_settle,
     )
@@ -386,7 +379,7 @@ def run_part3_policy_evaluation(sweep_df=None):
         shock_I_runs=policy_2_I,
         boost=SHOCK_BOOST,
         out_path=out_path,
-        title=f"Figure 3b: Infrastructure Shock vs. Unforced Baseline\n{network_label}, {N_SEEDS_PART3} Seeds",
+        title=f"Figure 3: Policy Interventions\nInfrastructure Shock vs. Unforced Baseline ({network_label}, {N_SEEDS_PART3} Seeds)",
     )
     print("saved figure 3 (infrastructure) to", out_path)
 
@@ -402,7 +395,7 @@ def run_part3_policy_evaluation(sweep_df=None):
             subsidy_delta_a0=SUBSIDY_DELTA_A0,
             T=T,
             out_path=out_path,
-            title=f"Figure 3a: Subsidy Policy\n{network_label}, {N_SEEDS_PART3} Seeds per Cell and per Policy",
+            title=f"Figure 3: Policy Interventions\nSubsidy vs. Unforced Baseline ({network_label}, {N_SEEDS_PART3} Seeds per Cell and per Policy)",
         )
     else:
         out_path = os.path.join(script_dir, "plots", "figure3_subsidy_policy_over_time.png")
@@ -412,7 +405,7 @@ def run_part3_policy_evaluation(sweep_df=None):
             policy_label=f"Policy 1: Subsidy $\\Delta a_0$={SUBSIDY_DELTA_A0:g}",
             timing_window=(0, SUBSIDY_END),
             out_path=out_path,
-            title=f"Figure 3a: Subsidy vs. Unforced Baseline\n{network_label}, {N_SEEDS_PART3} Seeds",
+            title=f"Figure 3: Policy Interventions\nSubsidy vs. Unforced Baseline ({network_label}, {N_SEEDS_PART3} Seeds)",
         )
     print("saved figure 3 (subsidy) to", out_path)
 
